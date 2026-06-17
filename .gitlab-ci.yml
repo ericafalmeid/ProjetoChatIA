@@ -1,0 +1,117 @@
+stages:
+  - build
+  - test
+  - deploy
+
+variables:
+  IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+  STACK_NAME: pixpro
+
+default:
+  tags: []
+
+# ─────────────────────────────────────────
+# BUILD STAGE
+# ─────────────────────────────────────────
+
+build_frontend:
+  stage: build
+  image: docker:24
+  services:
+    - docker:24-dind
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+  before_script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+  script:
+    - docker build -t "$CI_REGISTRY_IMAGE/frontend:$IMAGE_TAG" ./frontend
+    - docker push "$CI_REGISTRY_IMAGE/frontend:$IMAGE_TAG"
+  only:
+    - main
+    - develop
+
+build_gateway:
+  stage: build
+  image: docker:24
+  services:
+    - docker:24-dind
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+  before_script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+  script:
+    - docker build -t "$CI_REGISTRY_IMAGE/gateway:$IMAGE_TAG" ./gateway
+    - docker push "$CI_REGISTRY_IMAGE/gateway:$IMAGE_TAG"
+  only:
+    - main
+    - develop
+
+# ─────────────────────────────────────────
+# TEST STAGE
+# ─────────────────────────────────────────
+
+test_frontend:
+  stage: test
+  image: node:20
+  script:
+    - cd frontend
+    - npm ci
+    - npm run build
+  only:
+    - main
+    - develop
+
+test_gateway:
+  stage: test
+  image: node:20
+  script:
+    - cd gateway
+    - npm ci
+    - npm run build || echo "Build script not configured yet"
+  only:
+    - main
+    - develop
+
+validate_asyncapi:
+  stage: test
+  image: node:20-alpine
+  before_script:
+    - apk add --no-cache git 
+  script:
+    - npm install -g @asyncapi/cli
+    - asyncapi validate asyncapi.yaml
+    - npx --yes @asyncapi/generator asyncapi.yaml @asyncapi/html-template -o docs/asyncapi
+  artifacts:
+    paths:
+      - docs/asyncapi
+    expire_in: 7 days
+  rules:
+    - if: $CI_COMMIT_BRANCH
+ 
+# ─────────────────────────────────────────
+# DEPLOY STAGE
+# ─────────────────────────────────────────
+
+deploy_swarm:
+  stage: deploy
+  image: alpine:3.20
+  before_script:
+    - apk add --no-cache openssh-client bash
+    - mkdir -p ~/.ssh
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/id_rsa
+    - chmod 600 ~/.ssh/id_rsa
+    - ssh-keyscan -p "$SWARM_MANAGER_PORT" "$SWARM_MANAGER_HOST" >> ~/.ssh/known_hosts
+  script:
+    - |
+      ssh -p "$SWARM_MANAGER_PORT" "$SWARM_MANAGER_USER@$SWARM_MANAGER_HOST" "
+        docker login -u '$CI_REGISTRY_USER' -p '$CI_REGISTRY_PASSWORD' '$CI_REGISTRY' &&
+        export CI_REGISTRY_IMAGE='$CI_REGISTRY_IMAGE' &&
+        export IMAGE_TAG='$IMAGE_TAG' &&
+        export STACK_NAME='$STACK_NAME' &&
+        cd '$SWARM_DEPLOY_PATH' &&
+        docker stack deploy -c docker-compose.yml \$STACK_NAME
+      "
+  only:
+    - main

@@ -1,0 +1,196 @@
+asyncapi: "3.0.0"
+
+info:
+  title: PixPro WebSocket API
+  version: "1.0.0"
+  description: |
+    Documentação do hub WebSocket do PixPro Gateway.
+    Permite que clientes autenticados recebam atualizações
+    em tempo real sobre o processamento de imagens.
+  contact:
+    name: PixPro Team
+
+servers:
+  production:
+    host: "localhost:3001"
+    protocol: wss
+    description: Gateway principal do PixPro
+    security:
+      - $ref: "#/components/securitySchemes/jwt"
+
+channels:
+  userRoom:
+    address: "user/{userId}"
+    description: |
+      Sala privada de cada usuário autenticado.
+      O servidor junta o socket a esta sala automaticamente
+      após validar o JWT na conexão.
+    parameters:
+      userId:
+        description: ID único do usuário autenticado
+    messages:
+      joinRoom:
+        $ref: "#/components/messages/JoinRoomMessage"
+
+  imageStatusUpdated:
+    address: image-status-updated
+    description: |
+      Canal de notificação de status de processamento de imagem.
+      O gateway emite este evento para a sala do usuário
+      quando o worker conclui ou falha o processamento.
+    messages:
+      imageProcessed:
+        $ref: "#/components/messages/ImageProcessedMessage"
+      imageError:
+        $ref: "#/components/messages/ImageErrorMessage"
+
+operations:
+  receiveJoinRoom:
+    action: receive
+    channel:
+      $ref: "#/channels/userRoom"
+    summary: Usuário é adicionado à sala privada após autenticação
+
+  receiveImageStatus:
+    action: receive
+    channel:
+      $ref: "#/channels/imageStatusUpdated"
+    summary: Cliente recebe atualização de status de processamento
+
+components:
+  securitySchemes:
+    jwt:
+      type: httpApiKey
+      name: token
+      in: query
+      description: |
+        Token JWT enviado no handshake do Socket.IO via
+        socket.handshake.auth.token. O servidor valida com
+        JWT_SECRET antes de autorizar a conexão.
+
+  messages:
+    JoinRoomMessage:
+      name: JoinRoom
+      title: Ingresso na sala do usuário
+      summary: Confirmação de que o socket foi adicionado à sala privada
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/JoinRoomPayload"
+
+    ImageProcessedMessage:
+      name: ImageProcessed
+      title: Imagem processada com sucesso
+      summary: Notificação enviada quando o processamento da imagem conclui
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/ImageStatusPayload"
+
+    ImageErrorMessage:
+      name: ImageError
+      title: Erro no processamento da imagem
+      summary: Notificação enviada quando o processamento falha
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/ImageErrorPayload"
+
+  schemas:
+    JoinRoomPayload:
+      type: object
+      description: Dados do socket ao entrar na sala
+      required:
+        - userId
+        - socketId
+      properties:
+        userId:
+          type: string
+          format: uuid
+          description: ID do usuário autenticado
+          example: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+        socketId:
+          type: string
+          description: ID único do socket Socket.IO
+          example: "xK2mN9pQrT..."
+
+    ImageStatusPayload:
+      type: object
+      description: Payload de atualização de status de imagem processada
+      required:
+        - imageId
+        - projectId
+        - userId
+        - status
+      properties:
+        imageId:
+          type: string
+          format: uuid
+          description: ID da imagem processada
+          example: "img-uuid-0001"
+        projectId:
+          type: string
+          format: uuid
+          description: ID do projeto ao qual a imagem pertence
+          example: "proj-uuid-0001"
+        userId:
+          type: string
+          format: uuid
+          description: ID do dono da imagem
+          example: "user-uuid-0001"
+        status:
+          type: string
+          enum:
+            - COMPLETED
+            - FAILED
+          description: Resultado do processamento
+          example: "COMPLETED"
+        originalUrl:
+          type: string
+          format: uri
+          description: URL da imagem original no MinIO
+          example: "http://localhost:9002/pixpro-images/original.png"
+        processedUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: URL da imagem processada (null se falhou)
+          example: "http://localhost:9002/pixpro-images/processed.png"
+        result:
+          type: object
+          description: Resultado da análise do Gemini
+          nullable: true
+        processedAt:
+          type: string
+          format: date-time
+          description: Timestamp do processamento
+          example: "2025-05-24T15:30:00.000Z"
+
+    ImageErrorPayload:
+      type: object
+      description: Payload de erro de processamento
+      required:
+        - imageId
+        - projectId
+        - userId
+        - status
+        - error
+      properties:
+        imageId:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - FAILED
+          example: "FAILED"
+        error:
+          type: string
+          description: Descrição do erro ocorrido
+          example: "Gemini API timeout after 30s"
+        processedAt:
+          type: string
+          format: date-time

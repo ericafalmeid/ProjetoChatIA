@@ -1,0 +1,444 @@
+services:
+  frontend:
+    image: node:22-alpine
+    container_name: pixpro-frontend
+    working_dir: /app/frontend
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    ports:
+      - "5174:5173"
+    volumes:
+      - ./frontend:/app/frontend
+      - frontend_node_modules:/app/frontend/node_modules
+    environment:
+      VITE_API_URL: https://localhost:3001
+    networks:
+      - pixpro_net
+    depends_on:
+      - gateway
+
+  gateway:
+    image: node:22-alpine
+    container_name: pixpro-gateway
+    working_dir: /app
+    command: >
+      sh -c "
+        apk add --no-cache openssl &&
+        sh gateway/scripts/generate-certs.sh &&
+        echo '[INFO] Instalando dependências do Gateway...' &&
+        npm install &&
+        echo '[INFO] Iniciando Gateway com HTTPS/WSS...' &&
+        npm run dev:gateway
+      "
+    ports:
+      - "3001:3000"
+    volumes:
+      - .:/app
+      - gateway_node_modules:/app/node_modules
+    environment:
+      PORT: 3000
+      NODE_ENV: development
+      SERVICE_NAME: gateway
+      INSTANCE_ID: gateway-1
+      LOG_LEVEL: info
+
+      JWT_SECRET: ${JWT_SECRET}
+
+      TLS_CERT_PATH: /app/gateway/certs/server.crt
+      TLS_KEY_PATH: /app/gateway/certs/server.key
+
+      WS_MAX_CONNECTIONS_PER_IP: ${WS_MAX_CONNECTIONS_PER_IP}
+      WS_RATE_LIMIT_WINDOW_MS: ${WS_RATE_LIMIT_WINDOW_MS}
+      WS_RATE_LIMIT_MAX_MESSAGES: ${WS_RATE_LIMIT_MAX_MESSAGES}
+      WS_MAX_MESSAGE_SIZE_BYTES: ${WS_MAX_MESSAGE_SIZE_BYTES}
+      WS_BLOCK_DURATION_MS: ${WS_BLOCK_DURATION_MS}
+      INTERNAL_WS_TOKEN: ${INTERNAL_WS_TOKEN}
+
+      FRONTEND_URL: http://localhost:5173
+
+      RABBITMQ_URL: amqp://pixpro:pixpro123@rabbitmq:5672
+      AUTH_SERVICE_URL: http://auth-service:3002
+      PROJECTS_SERVICE_URL: http://projects-service:3003
+
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PORT: 5432
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      MINIO_USE_SSL: "false"
+      MINIO_ACCESS_KEY: pixpro
+      MINIO_SECRET_KEY: pixpro123
+      MINIO_BUCKET: pixpro-images
+      MINIO_REGION: us-east-1
+      MINIO_PUBLIC_URL: http://localhost:9002
+      MINIO_PRESIGNED_ENDPOINT: localhost
+      MINIO_PRESIGNED_PORT: 9002
+      MINIO_PRESIGNED_USE_SSL: "false"
+      MINIO_PRESIGNED_EXPIRY_SECONDS: 900
+
+      REDIS_URL: redis://redis:6379
+    networks:
+      - pixpro_net
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+      redis:
+        condition: service_healthy
+
+  gateway-2:
+    image: node:22-alpine
+    container_name: pixpro-gateway-2
+    working_dir: /app
+    command: >
+      sh -c "
+        apk add --no-cache openssl &&
+        sh gateway/scripts/generate-certs.sh &&
+        echo '[INFO] Instalando dependências do Gateway 2...' &&
+        npm install &&
+        echo '[INFO] Iniciando Gateway 2 com HTTPS/WSS...' &&
+        npm run dev:gateway
+      "
+    ports:
+      - "3004:3000"
+    volumes:
+      - .:/app
+      - gateway2_node_modules:/app/node_modules
+    environment:
+      PORT: 3000
+      NODE_ENV: development
+      SERVICE_NAME: gateway
+      INSTANCE_ID: gateway-2
+      LOG_LEVEL: info
+
+      JWT_SECRET: ${JWT_SECRET}
+
+      TLS_CERT_PATH: /app/gateway/certs/server.crt
+      TLS_KEY_PATH: /app/gateway/certs/server.key
+
+      WS_MAX_CONNECTIONS_PER_IP: ${WS_MAX_CONNECTIONS_PER_IP}
+      WS_RATE_LIMIT_WINDOW_MS: ${WS_RATE_LIMIT_WINDOW_MS}
+      WS_RATE_LIMIT_MAX_MESSAGES: ${WS_RATE_LIMIT_MAX_MESSAGES}
+      WS_MAX_MESSAGE_SIZE_BYTES: ${WS_MAX_MESSAGE_SIZE_BYTES}
+      WS_BLOCK_DURATION_MS: ${WS_BLOCK_DURATION_MS}
+      INTERNAL_WS_TOKEN: ${INTERNAL_WS_TOKEN}
+
+      FRONTEND_URL: http://localhost:5173
+
+      RABBITMQ_URL: amqp://pixpro:pixpro123@rabbitmq:5672
+      AUTH_SERVICE_URL: http://auth-service:3002
+      PROJECTS_SERVICE_URL: http://projects-service:3003
+
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PORT: 5432
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      MINIO_USE_SSL: "false"
+      MINIO_ACCESS_KEY: pixpro
+      MINIO_SECRET_KEY: pixpro123
+      MINIO_BUCKET: pixpro-images
+      MINIO_REGION: us-east-1
+      MINIO_PUBLIC_URL: http://localhost:9002
+      MINIO_PRESIGNED_ENDPOINT: localhost
+      MINIO_PRESIGNED_PORT: 9002
+      MINIO_PRESIGNED_USE_SSL: "false"
+      MINIO_PRESIGNED_EXPIRY_SECONDS: 900
+
+      REDIS_URL: redis://redis:6379
+    networks:
+      - pixpro_net
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+      redis:
+        condition: service_healthy
+
+  auth-service:
+    image: node:22-alpine
+    container_name: pixpro-auth-service
+    working_dir: /app
+    command: sh -c "npm install && npm run dev:auth"
+    ports:
+      - "3002:3002"
+    volumes:
+      - .:/app
+      - auth_node_modules:/app/node_modules
+    environment:
+      AUTH_PORT: 3002
+      NODE_ENV: development
+      SERVICE_NAME: auth-service
+      LOG_LEVEL: info
+      JWT_SECRET: ${JWT_SECRET}
+
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PORT: 5432
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    networks:
+      - pixpro_net
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  projects-service:
+    image: node:22-alpine
+    container_name: pixpro-projects-service
+    working_dir: /app
+    command: sh -c "npm install && npm run dev:projects"
+    ports:
+      - "3003:3003"
+    volumes:
+      - .:/app
+      - projects_node_modules:/app/node_modules
+    environment:
+      PROJECTS_PORT: 3003
+      NODE_ENV: development
+      SERVICE_NAME: projects-service
+      LOG_LEVEL: info
+      JWT_SECRET: ${JWT_SECRET}
+
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PORT: 5432
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      MINIO_USE_SSL: "false"
+      MINIO_ACCESS_KEY: pixpro
+      MINIO_SECRET_KEY: pixpro123
+      MINIO_BUCKET: pixpro-images
+      MINIO_REGION: us-east-1
+      MINIO_PUBLIC_URL: http://localhost:9002
+      MINIO_PRESIGNED_ENDPOINT: localhost
+      MINIO_PRESIGNED_PORT: 9002
+      MINIO_PRESIGNED_USE_SSL: "false"
+      MINIO_PRESIGNED_EXPIRY_SECONDS: 900
+    networks:
+      - pixpro_net
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+
+  image-processing-service:
+    image: node:22-alpine
+    container_name: pixpro-image-processing-service
+    working_dir: /app
+    command: sh -c "npm install && npm run consumer:image"
+    ports:
+      - "3010:3010"
+    volumes:
+      - .:/app
+      - image_processing_node_modules:/app/node_modules
+    environment:
+      NODE_ENV: development
+      SERVICE_NAME: image-processing-service
+      LOG_LEVEL: info
+      METRICS_PORT: 3010
+
+      RABBITMQ_URL: amqp://pixpro:pixpro123@rabbitmq:5672
+
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PORT: 5432
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      MINIO_USE_SSL: "false"
+      MINIO_ACCESS_KEY: pixpro
+      MINIO_SECRET_KEY: pixpro123
+      MINIO_BUCKET: pixpro-images
+      MINIO_REGION: us-east-1
+      MINIO_PUBLIC_URL: http://localhost:9002
+      MINIO_PRESIGNED_ENDPOINT: localhost
+      MINIO_PRESIGNED_PORT: 9002
+      MINIO_PRESIGNED_USE_SSL: "false"
+      MINIO_PRESIGNED_EXPIRY_SECONDS: 900
+
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash-image}
+      GEMINI_FLASH_MODEL: ${GEMINI_FLASH_MODEL:-gemini-2.5-flash-image}
+      GEMINI_PRO_MODEL: ${GEMINI_PRO_MODEL:-gemini-2.5-flash-image}
+
+      ENABLE_IMAGE_PROCESSING_FALLBACK: ${ENABLE_IMAGE_PROCESSING_FALLBACK:-false}
+      IMAGE_PROCESSING_RETRY_LIMIT: ${IMAGE_PROCESSING_RETRY_LIMIT:-2}
+      CIRCUIT_BREAKER_FAILURE_LIMIT: ${CIRCUIT_BREAKER_FAILURE_LIMIT:-3}
+      CIRCUIT_BREAKER_RESET_MS: ${CIRCUIT_BREAKER_RESET_MS:-30000}
+      SIMULATE_GEMINI_NETWORK_ERROR: ${SIMULATE_GEMINI_NETWORK_ERROR:-false}
+    networks:
+      - pixpro_net
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+
+  notification-service:
+    image: node:22-alpine
+    container_name: pixpro-notification-service
+    working_dir: /app
+    command: sh -c "npm install && npm run consumer:notification"
+    ports:
+      - "3011:3011"
+    volumes:
+      - .:/app
+      - notification_node_modules:/app/node_modules
+    environment:
+      NODE_ENV: development
+      SERVICE_NAME: notification-service
+      LOG_LEVEL: info
+      METRICS_PORT: 3011
+      RABBITMQ_URL: amqp://pixpro:pixpro123@rabbitmq:5672
+    networks:
+      - pixpro_net
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: pixpro-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: pixpro
+      RABBITMQ_DEFAULT_PASS: pixpro123
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - pixpro_net
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres:
+    image: postgres:16
+    container_name: pixpro-postgres
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - pixpro_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: minio/minio:latest
+    container_name: pixpro-minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "9002:9000"
+      - "9003:9001"
+    environment:
+      MINIO_ROOT_USER: pixpro
+      MINIO_ROOT_PASSWORD: pixpro123
+    volumes:
+      - minio_data:/data
+    networks:
+      - pixpro_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: pixpro-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - pixpro_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: pixpro-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./performance/k6/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks:
+      - pixpro_net
+    depends_on:
+      - gateway
+      - gateway-2
+      - auth-service
+      - projects-service
+      - image-processing-service
+      - notification-service
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: pixpro-grafana
+    ports:
+      - "3005:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./performance/grafana/provisioning:/etc/grafana/provisioning:ro
+    networks:
+      - pixpro_net
+    depends_on:
+      - prometheus
+
+networks:
+  pixpro_net:
+    driver: bridge
+
+volumes:
+  rabbitmq_data:
+  frontend_node_modules:
+  gateway_node_modules:
+  gateway2_node_modules:
+  auth_node_modules:
+  projects_node_modules:
+  image_processing_node_modules:
+  notification_node_modules:
+  postgres_data:
+  minio_data:
+  redis_data:
+  prometheus_data:
+  grafana_data:
